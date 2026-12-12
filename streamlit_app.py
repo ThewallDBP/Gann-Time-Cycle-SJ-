@@ -4,7 +4,7 @@ from datetime import timedelta, date
 
 # Page configuration
 st.set_page_config(
-    page_title="Planetary & Gann Cycle Calculator",
+    page_title="Gann Time Cycle(SJ)",
     page_icon="🪐",
     layout="wide"
 )
