@@ -1,6 +1,6 @@
 import streamlit as st
 import pandas as pd
-from datetime import datetime, timedelta, date
+from datetime import timedelta, date
 
 # Page configuration
 st.set_page_config(
@@ -89,7 +89,7 @@ st.markdown("Calculate upcoming **Heliocentric**, **Geocentric/Synodic**, and **
 with st.sidebar:
     st.header("⚙️ Scan Settings")
     ref_date = st.date_input("Reference Scan Date", value=date.today())
-    
+
     use_lookahead = st.checkbox("Filter by Lookahead Window", value=True)
     lookahead_days = st.slider("Lookahead Days", min_value=7, max_value=365, value=60) if use_lookahead else None
 
@@ -112,7 +112,12 @@ with st.expander("➕ Add or Manage Stocks & Indices", expanded=False):
     with col1:
         new_name = st.text_input("Stock / Index Name", placeholder="e.g., Infosys")
     with col2:
-        new_date = st.date_input("Natal / Listing Date", value=date(1993, 6, 14), min_value=date(1800, 1, 1), max_value=date.today())
+        new_date = st.date_input(
+            "Natal / Listing Date",
+            value=date(1993, 6, 14),
+            min_value=date(1800, 1, 1),
+            max_value=date.today()
+        )
     with col3:
         st.write("")
         st.write("")
@@ -169,7 +174,28 @@ def calculate_cycles(assets_dict, ref_dt, lookahead, bodies_filter, cat_filter):
         df = df.sort_values(by=["Upcoming Cycle Date", "Asset"]).reset_index(drop=True)
     return df
 
+# --- Run Calculation & Display Results ---
 filtered_portfolio = {k: st.session_state.portfolio[k] for k in selected_assets}
+
 df_results = calculate_cycles(
     filtered_portfolio,
-    ref_date
+    ref_date,
+    lookahead_days,
+    selected_bodies,
+    selected_categories
+)
+
+st.subheader(f"📅 Cycle Dates ({len(df_results)} matches found)")
+
+if df_results.empty:
+    st.info("No planetary cycles fall within your selected filters. Try increasing the Lookahead Days or unchecking the filter.")
+else:
+    st.dataframe(df_results, use_container_width=True, hide_index=True)
+
+    csv_data = df_results.to_csv(index=False).encode("utf-8")
+    st.download_button(
+        label="⬇️ Download Results as CSV",
+        data=csv_data,
+        file_name=f"planetary_cycles_{ref_date.strftime('%Y_%m_%d')}.csv",
+        mime="text/csv"
+    )
