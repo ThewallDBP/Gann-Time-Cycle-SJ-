@@ -1,5 +1,13 @@
-from datetime import datetime, timedelta
-import pandas as pd  # Optional: makes table formatting clean (pip install pandas)
+import streamlit as st
+import pandas as pd
+from datetime import datetime, timedelta, date
+
+# Page configuration
+st.set_page_config(
+    page_title="Planetary & Gann Cycle Calculator",
+    page_icon="🪐",
+    layout="wide"
+)
 
 # 1. Planetary & Gann Cycle Definitions (in exact Earth days, using 365.25 days/year)
 CYCLES = {
@@ -26,17 +34,17 @@ CYCLES = {
     "Mars": {
         "Heliocentric (Sidereal)": [686.98],
         "Geocentric / Synodic": [779.94],
-        "Gann Harmonic": [687.0, 343.5, 172.0, 730.5]  # Includes 2-yr cycle (730.5d)
+        "Gann Harmonic": [687.0, 343.5, 172.0, 730.5]
     },
     "Jupiter": {
         "Heliocentric (Sidereal)": [4332.6],
         "Geocentric / Synodic": [398.88],
-        "Gann Harmonic": [12 * 365.25, 6 * 365.25, 3 * 365.25]  # 12y, 6y, 3y
+        "Gann Harmonic": [12 * 365.25, 6 * 365.25, 3 * 365.25]
     },
     "Saturn": {
         "Heliocentric (Sidereal)": [10759.0],
         "Geocentric / Synodic": [378.09],
-        "Gann Harmonic": [30 * 365.25, 15 * 365.25, 7.5 * 365.25]  # 30y, 15y, 7.5y
+        "Gann Harmonic": [30 * 365.25, 15 * 365.25, 7.5 * 365.25]
     },
     "Uranus": {
         "Heliocentric (Sidereal)": [30681.0],
@@ -60,41 +68,97 @@ CYCLES = {
     }
 }
 
-def calculate_planetary_cycles(assets: dict, reference_date_str: str = None, lookahead_days: int = 90):
-    """
-    Calculates upcoming and recent planetary cycle dates from natal/listing dates.
+# Default Portfolio
+DEFAULT_ASSETS = {
+    "Nifty 50 (Base Date)": date(1995, 11, 3),
+    "Nifty 50 (Launch Date)": date(1996, 4, 22),
+    "Bank Nifty": date(2000, 1, 1),
+    "Reliance Industries": date(1977, 11, 29),
+    "TCS": date(2004, 8, 25),
+    "HDFC Bank": date(1995, 5, 19)
+}
+
+if "portfolio" not in st.session_state:
+    st.session_state.portfolio = DEFAULT_ASSETS.copy()
+
+# --- Header ---
+st.title("🪐 Planetary & Gann Cycle Date Calculator")
+st.markdown("Calculate upcoming **Heliocentric**, **Geocentric/Synodic**, and **Gann Harmonic** time cycle dates from any stock or index natal/listing date.")
+
+# --- Sidebar Controls ---
+with st.sidebar:
+    st.header("⚙️ Scan Settings")
+    ref_date = st.date_input("Reference Scan Date", value=date.today())
     
-    :param assets: Dict of {"Symbol/Name": "YYYY-MM-DD"}
-    :param reference_date_str: Date to scan from (defaults to today)
-    :param lookahead_days: Filter upcoming cycles within X days (set to None to see all)
-    """
-    ref_date = datetime.strptime(reference_date_str, "%Y-%m-%d") if reference_date_str else datetime.now()
+    use_lookahead = st.checkbox("Filter by Lookahead Window", value=True)
+    lookahead_days = st.slider("Lookahead Days", min_value=7, max_value=365, value=60) if use_lookahead else None
+
+    st.divider()
+    st.subheader("Filter Cycles")
+    selected_bodies = st.multiselect(
+        "Planetary Bodies",
+        options=list(CYCLES.keys()),
+        default=list(CYCLES.keys())
+    )
+    selected_categories = st.multiselect(
+        "Cycle Categories",
+        options=["Heliocentric (Sidereal)", "Geocentric / Synodic", "Gann Harmonic"],
+        default=["Heliocentric (Sidereal)", "Geocentric / Synodic", "Gann Harmonic"]
+    )
+
+# --- Add / Manage Stocks Section ---
+with st.expander("➕ Add or Manage Stocks & Indices", expanded=False):
+    col1, col2, col3 = st.columns([2, 2, 1])
+    with col1:
+        new_name = st.text_input("Stock / Index Name", placeholder="e.g., Infosys")
+    with col2:
+        new_date = st.date_input("Natal / Listing Date", value=date(1993, 6, 14), min_value=date(1800, 1, 1), max_value=date.today())
+    with col3:
+        st.write("")
+        st.write("")
+        if st.button("Add Asset", use_container_width=True):
+            if new_name.strip():
+                st.session_state.portfolio[new_name.strip()] = new_date
+                st.success(f"Added {new_name.strip()}")
+            else:
+                st.warning("Enter an asset name.")
+
+    st.markdown("**Active Watchlist:**")
+    selected_assets = st.multiselect(
+        "Select assets to include in scan",
+        options=list(st.session_state.portfolio.keys()),
+        default=list(st.session_state.portfolio.keys())
+    )
+
+# --- Calculation Engine ---
+def calculate_cycles(assets_dict, ref_dt, lookahead, bodies_filter, cat_filter):
     results = []
-
-    for asset_name, natal_str in assets.items():
-        natal_date = datetime.strptime(natal_str, "%Y-%m-%d")
-        days_elapsed = (ref_date - natal_date).days
-
+    for asset_name, natal_dt in assets_dict.items():
+        days_elapsed = (ref_dt - natal_dt).days
         if days_elapsed < 0:
             continue
 
         for body, categories in CYCLES.items():
+            if body not in bodies_filter:
+                continue
             for category, periods in categories.items():
+                if category not in cat_filter:
+                    continue
                 for period in periods:
-                    # Find which cycle repetition we are currently in
                     completed_cycles = int(days_elapsed // period)
                     next_cycle_num = completed_cycles + 1
-                    
-                    next_date = natal_date + timedelta(days=round(next_cycle_num * period))
-                    days_away = (next_date - ref_date).days
+                    last_date = natal_dt + timedelta(days=round(completed_cycles * period))
+                    next_date = natal_dt + timedelta(days=round(next_cycle_num * period))
+                    days_away = (next_date - ref_dt).days
 
-                    if lookahead_days is None or (0 <= days_away <= lookahead_days):
+                    if lookahead is None or (0 <= days_away <= lookahead):
                         results.append({
                             "Asset": asset_name,
-                            "Natal Date": natal_str,
+                            "Natal Date": natal_dt.strftime("%Y-%m-%d"),
                             "Body": body,
                             "Cycle Type": category,
                             "Period (Days)": round(period, 2),
+                            "Last Cycle Date": last_date.strftime("%Y-%m-%d"),
                             "Cycle #": f"{next_cycle_num}x",
                             "Upcoming Cycle Date": next_date.strftime("%Y-%m-%d"),
                             "Days Left": days_away
@@ -105,31 +169,7 @@ def calculate_planetary_cycles(assets: dict, reference_date_str: str = None, loo
         df = df.sort_values(by=["Upcoming Cycle Date", "Asset"]).reset_index(drop=True)
     return df
 
-# =====================================================================
-# 2. ENTER YOUR INDICES & STOCKS WITH THEIR NATAL / LISTING DATES HERE
-# =====================================================================
-my_portfolio = {
-    "Nifty 50 (Base Date)": "1995-11-03",      # Nifty 50 historical base date
-    "Nifty 50 (Launch Date)": "1996-04-22",    # Nifty 50 official launch date
-    "Bank Nifty": "2000-01-01",                # Bank Nifty base date
-    "Reliance Industries": "1977-11-29",       # NSE/BSE IPO listing
-    "TCS": "2004-08-25",                       # NSE listing date
-    "HDFC Bank": "1995-05-19"                  # NSE listing date
-}
-
-# Run scan for all cycles hitting within the next 60 days from today
-upcoming_cycles = calculate_planetary_cycles(
-    assets=my_portfolio,
-    reference_date_str=None,  # Uses today's date automatically; or pass "2026-12-12"
-    lookahead_days=60         # Change to None if you want every single cycle regardless of date
-)
-
-# Print full table
-pd.set_option('display.max_rows', None)
-pd.set_option('display.max_columns', None)
-pd.set_option('display.width', 1000)
-
-print(upcoming_cycles.to_string(index=False))
-
-# Optional: Export directly to Excel or CSV for charting/filtering
-# upcoming_cycles.to_csv("planetary_cycle_dates.csv", index=False)
+filtered_portfolio = {k: st.session_state.portfolio[k] for k in selected_assets}
+df_results = calculate_cycles(
+    filtered_portfolio,
+    ref_date
