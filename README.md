@@ -1,5 +1,5 @@
 Dhaval's Gann Time Cycle
-# Planetary & Gann Cycle Date Calculator
+# Planetary-Gann Cycle(SJ)
 
 A Python tool that calculates upcoming **Heliocentric**, **Geocentric/Synodic**, and **Gann Harmonic** time cycle dates for stock indices (such as Nifty 50 and Bank Nifty) and individual equities based on their natal or listing dates.
 
