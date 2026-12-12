@@ -1,151 +1,135 @@
-import streamlit as st
-import pandas as pd
-import math
-from pathlib import Path
+from datetime import datetime, timedelta
+import pandas as pd  # Optional: makes table formatting clean (pip install pandas)
 
-# Set the title and favicon that appear in the Browser's tab bar.
-st.set_page_config(
-    page_title='GDP dashboard',
-    page_icon=':earth_americas:', # This is an emoji shortcode. Could be a URL too.
-)
+# 1. Planetary & Gann Cycle Definitions (in exact Earth days, using 365.25 days/year)
+CYCLES = {
+    "Moon": {
+        "Heliocentric (Sidereal)": [27.32],
+        "Geocentric / Synodic": [29.53],
+        "Gann Harmonic": [28.0, 14.0, 7.0, 3.5]
+    },
+    "Mercury": {
+        "Heliocentric (Sidereal)": [87.97],
+        "Geocentric / Synodic": [115.88],
+        "Gann Harmonic": [88.0, 90.0, 44.0, 22.0]
+    },
+    "Venus": {
+        "Heliocentric (Sidereal)": [224.70],
+        "Geocentric / Synodic": [583.92],
+        "Gann Harmonic": [225.0, 144.0, 112.5]
+    },
+    "Earth / Sun": {
+        "Heliocentric (Sidereal)": [365.25],
+        "Geocentric / Synodic": [365.25],
+        "Gann Harmonic": [360.0, 180.0, 90.0, 45.0]
+    },
+    "Mars": {
+        "Heliocentric (Sidereal)": [686.98],
+        "Geocentric / Synodic": [779.94],
+        "Gann Harmonic": [687.0, 343.5, 172.0, 730.5]  # Includes 2-yr cycle (730.5d)
+    },
+    "Jupiter": {
+        "Heliocentric (Sidereal)": [4332.6],
+        "Geocentric / Synodic": [398.88],
+        "Gann Harmonic": [12 * 365.25, 6 * 365.25, 3 * 365.25]  # 12y, 6y, 3y
+    },
+    "Saturn": {
+        "Heliocentric (Sidereal)": [10759.0],
+        "Geocentric / Synodic": [378.09],
+        "Gann Harmonic": [30 * 365.25, 15 * 365.25, 7.5 * 365.25]  # 30y, 15y, 7.5y
+    },
+    "Uranus": {
+        "Heliocentric (Sidereal)": [30681.0],
+        "Geocentric / Synodic": [369.66],
+        "Gann Harmonic": [84 * 365.25, 42 * 365.25, 21 * 365.25, 7 * 365.25]
+    },
+    "Neptune": {
+        "Heliocentric (Sidereal)": [60190.0],
+        "Geocentric / Synodic": [367.49],
+        "Gann Harmonic": [165 * 365.25, 82.5 * 365.25, 41.25 * 365.25]
+    },
+    "Pluto": {
+        "Heliocentric (Sidereal)": [90582.0],
+        "Geocentric / Synodic": [366.73],
+        "Gann Harmonic": [248 * 365.25, 124 * 365.25, 62 * 365.25]
+    },
+    "Lunar Nodes (Rahu/Ketu)": {
+        "Heliocentric (Sidereal)": [],
+        "Geocentric / Synodic": [6798.0],
+        "Gann Harmonic": [18.6 * 365.25, 9.3 * 365.25]
+    }
+}
 
-# -----------------------------------------------------------------------------
-# Declare some useful functions.
-
-@st.cache_data
-def get_gdp_data():
-    """Grab GDP data from a CSV file.
-
-    This uses caching to avoid having to read the file every time. If we were
-    reading from an HTTP endpoint instead of a file, it's a good idea to set
-    a maximum age to the cache with the TTL argument: @st.cache_data(ttl='1d')
+def calculate_planetary_cycles(assets: dict, reference_date_str: str = None, lookahead_days: int = 90):
     """
+    Calculates upcoming and recent planetary cycle dates from natal/listing dates.
+    
+    :param assets: Dict of {"Symbol/Name": "YYYY-MM-DD"}
+    :param reference_date_str: Date to scan from (defaults to today)
+    :param lookahead_days: Filter upcoming cycles within X days (set to None to see all)
+    """
+    ref_date = datetime.strptime(reference_date_str, "%Y-%m-%d") if reference_date_str else datetime.now()
+    results = []
 
-    # Instead of a CSV on disk, you could read from an HTTP endpoint here too.
-    DATA_FILENAME = Path(__file__).parent/'data/gdp_data.csv'
-    raw_gdp_df = pd.read_csv(DATA_FILENAME)
+    for asset_name, natal_str in assets.items():
+        natal_date = datetime.strptime(natal_str, "%Y-%m-%d")
+        days_elapsed = (ref_date - natal_date).days
 
-    MIN_YEAR = 1960
-    MAX_YEAR = 2022
+        if days_elapsed < 0:
+            continue
 
-    # The data above has columns like:
-    # - Country Name
-    # - Country Code
-    # - [Stuff I don't care about]
-    # - GDP for 1960
-    # - GDP for 1961
-    # - GDP for 1962
-    # - ...
-    # - GDP for 2022
-    #
-    # ...but I want this instead:
-    # - Country Name
-    # - Country Code
-    # - Year
-    # - GDP
-    #
-    # So let's pivot all those year-columns into two: Year and GDP
-    gdp_df = raw_gdp_df.melt(
-        ['Country Code'],
-        [str(x) for x in range(MIN_YEAR, MAX_YEAR + 1)],
-        'Year',
-        'GDP',
-    )
+        for body, categories in CYCLES.items():
+            for category, periods in categories.items():
+                for period in periods:
+                    # Find which cycle repetition we are currently in
+                    completed_cycles = int(days_elapsed // period)
+                    next_cycle_num = completed_cycles + 1
+                    
+                    next_date = natal_date + timedelta(days=round(next_cycle_num * period))
+                    days_away = (next_date - ref_date).days
 
-    # Convert years from string to integers
-    gdp_df['Year'] = pd.to_numeric(gdp_df['Year'])
+                    if lookahead_days is None or (0 <= days_away <= lookahead_days):
+                        results.append({
+                            "Asset": asset_name,
+                            "Natal Date": natal_str,
+                            "Body": body,
+                            "Cycle Type": category,
+                            "Period (Days)": round(period, 2),
+                            "Cycle #": f"{next_cycle_num}x",
+                            "Upcoming Cycle Date": next_date.strftime("%Y-%m-%d"),
+                            "Days Left": days_away
+                        })
 
-    return gdp_df
+    df = pd.DataFrame(results)
+    if not df.empty:
+        df = df.sort_values(by=["Upcoming Cycle Date", "Asset"]).reset_index(drop=True)
+    return df
 
-gdp_df = get_gdp_data()
+# =====================================================================
+# 2. ENTER YOUR INDICES & STOCKS WITH THEIR NATAL / LISTING DATES HERE
+# =====================================================================
+my_portfolio = {
+    "Nifty 50 (Base Date)": "1995-11-03",      # Nifty 50 historical base date
+    "Nifty 50 (Launch Date)": "1996-04-22",    # Nifty 50 official launch date
+    "Bank Nifty": "2000-01-01",                # Bank Nifty base date
+    "Reliance Industries": "1977-11-29",       # NSE/BSE IPO listing
+    "TCS": "2004-08-25",                       # NSE listing date
+    "HDFC Bank": "1995-05-19"                  # NSE listing date
+}
 
-# -----------------------------------------------------------------------------
-# Draw the actual page
-
-# Set the title that appears at the top of the page.
-'''
-# :earth_americas: GDP dashboard
-
-Browse GDP data from the [World Bank Open Data](https://data.worldbank.org/) website. As you'll
-notice, the data only goes to 2022 right now, and datapoints for certain years are often missing.
-But it's otherwise a great (and did I mention _free_?) source of data.
-'''
-
-# Add some spacing
-''
-''
-
-min_value = gdp_df['Year'].min()
-max_value = gdp_df['Year'].max()
-
-from_year, to_year = st.slider(
-    'Which years are you interested in?',
-    min_value=min_value,
-    max_value=max_value,
-    value=[min_value, max_value])
-
-countries = gdp_df['Country Code'].unique()
-
-if not len(countries):
-    st.warning("Select at least one country")
-
-selected_countries = st.multiselect(
-    'Which countries would you like to view?',
-    countries,
-    ['DEU', 'FRA', 'GBR', 'BRA', 'MEX', 'JPN'])
-
-''
-''
-''
-
-# Filter the data
-filtered_gdp_df = gdp_df[
-    (gdp_df['Country Code'].isin(selected_countries))
-    & (gdp_df['Year'] <= to_year)
-    & (from_year <= gdp_df['Year'])
-]
-
-st.header('GDP over time', divider='gray')
-
-''
-
-st.line_chart(
-    filtered_gdp_df,
-    x='Year',
-    y='GDP',
-    color='Country Code',
+# Run scan for all cycles hitting within the next 60 days from today
+upcoming_cycles = calculate_planetary_cycles(
+    assets=my_portfolio,
+    reference_date_str=None,  # Uses today's date automatically; or pass "2026-12-12"
+    lookahead_days=60         # Change to None if you want every single cycle regardless of date
 )
 
-''
-''
+# Print full table
+pd.set_option('display.max_rows', None)
+pd.set_option('display.max_columns', None)
+pd.set_option('display.width', 1000)
 
+print(upcoming_cycles.to_string(index=False))
 
-first_year = gdp_df[gdp_df['Year'] == from_year]
-last_year = gdp_df[gdp_df['Year'] == to_year]
-
-st.header(f'GDP in {to_year}', divider='gray')
-
-''
-
-cols = st.columns(4)
-
-for i, country in enumerate(selected_countries):
-    col = cols[i % len(cols)]
-
-    with col:
-        first_gdp = first_year[first_year['Country Code'] == country]['GDP'].iat[0] / 1000000000
-        last_gdp = last_year[last_year['Country Code'] == country]['GDP'].iat[0] / 1000000000
-
-        if math.isnan(first_gdp):
-            growth = 'n/a'
-            delta_color = 'off'
-        else:
-            growth = f'{last_gdp / first_gdp:,.2f}x'
-            delta_color = 'normal'
-
-        st.metric(
-            label=f'{country} GDP',
-            value=f'{last_gdp:,.0f}B',
-            delta=growth,
-            delta_color=delta_color
-        )
+# Optional: Export directly to Excel or CSV for charting/filtering
+# upcoming_cycles.to_csv("planetary_cycle_dates.csv", index=False)
